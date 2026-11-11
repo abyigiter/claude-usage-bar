@@ -924,17 +924,22 @@ function fmtMinutes(m) {
   return h < 24 ? `${h}h ${m % 60}m` : `${Math.floor(h / 24)}d ${h % 24}h`;
 }
 
-// ---- desktop: one SVG strip ------------------------------------------------
-// The whole band is a single drawing, so it never wraps into ragged rows. It
-// sits on the host's own band background: no tile fills, color only on the
-// figures that carry status. Monospace, so widths are exact without stretching.
-const H = 30;
+// ---- desktop: SVG pills ----------------------------------------------------
+// Each figure is its own drawing, so the band's flex layout wraps pills as
+// units. A pill is a lit capsule: a tone gradient with a hairline edge, a
+// tinted cap holding its label or icon, then the figures. Monospace, so widths
+// are exact without stretching.
+const H = 32;
 const MID = H / 2;
+const PILL_Y = 3;
+const PILL_H = H - 2 * PILL_Y;
+const PILL_R = 9;
 const FONT = "ui-monospace,SFMono-Regular,Menlo,Consolas,monospace";
 const CW = 0.6; // monospace advance, em
-const SIZE = { label: 9, value: 12, aside: 10.5 };
-const TRACK = { label: 0.8, value: 0, aside: 0 };
-const BAR_W = 34;
+const SIZE = { label: 9, value: 12, aside: 10.5, badge: 9.5 };
+const TRACK = { label: 0.8, value: 0, aside: 0, badge: 0 };
+const BAR_W = 40;
+const BAR_H = 5;
 const PAL = {
   card: ["#0000000a", "#ffffff0a"],
   // [light, dark]
@@ -954,50 +959,71 @@ const PAL = {
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const textW = (kind, s) => [...s].length * (SIZE[kind] * CW + TRACK[kind]);
 
-// item: {label} | {value, tone} | {aside, tone?} | {bar:{pct,pace,tone}} | {spark, tone} | {dot, tone}
+// item: {label} | {value, tone} | {aside, tone?} | {badge, tone} | {bar:{pct,pace,tone}}
+//     | {spark, tone} | {dot, tone, pulse?} | {icon: "branch" | "pr", tone?}
 function itemWidth(it) {
-  if (it.label != null) return textW("label", it.label);
+  if (it.label != null) return textW("label", it.label) - TRACK.label;
   if (it.value != null) return textW("value", it.value);
   if (it.aside != null) return textW("aside", it.aside);
+  if (it.badge != null) return textW("badge", it.badge) + 10;
   if (it.bar) return BAR_W;
-  if (it.spark) return it.spark.length * 3.5 - 1.5;
-  if (it.dot) return 7;
-  if (it.icon) return 10;
+  if (it.spark) return it.spark.length * 3.5 - 1;
+  if (it.dot) return 8;
+  if (it.icon) return 11;
   return 0;
 }
 
-function drawItem(it, x) {
-  const text = (kind, s, cls) => {
+// uid keeps gradient and filter ids apart when the host inlines several pills
+function drawItem(it, x, uid) {
+  const text = (kind, s, cls, dx = 0) => {
     const fs = SIZE[kind];
-    const weight = kind === "value" ? 650 : kind === "label" ? 700 : 500;
+    const weight = kind === "value" ? 650 : kind === "label" ? 700 : kind === "badge" ? 650 : 500;
     const ls = TRACK[kind] ? ` letter-spacing="${TRACK[kind]}"` : "";
-    return `<text class="${cls}" x="${x.toFixed(1)}" y="${(MID + fs * 0.36).toFixed(1)}" font-size="${fs}" font-weight="${weight}"${ls}>${esc(s)}</text>`;
+    return `<text class="${cls}" x="${(x + dx).toFixed(1)}" y="${(MID + fs * 0.36).toFixed(1)}" font-size="${fs}" font-weight="${weight}"${ls}>${esc(s)}</text>`;
   };
   if (it.label != null) return text("label", it.label, it.cls ?? "lb");
   if (it.value != null) return text("value", it.value, it.tone ?? "fg");
   if (it.aside != null) return text("aside", it.aside, it.tone ?? "mu");
+  if (it.badge != null) {
+    return `<rect class="bd-${it.tone}" x="${x.toFixed(1)}" y="${MID - 7.5}" width="${itemWidth(it).toFixed(1)}" height="15" rx="4.5"/>` + text("badge", it.badge, it.tone, 5);
+  }
   if (it.icon) {
     const t = MID - 5.5, b = MID + 5.5;
-    return `<g class="mu-s" fill="none" stroke-width="1.4" stroke-linecap="round"><circle cx="${x + 2.5}" cy="${b - 1.5}" r="1.5"/><circle cx="${x + 2.5}" cy="${t + 1.5}" r="1.5"/><circle cx="${x + 8}" cy="${t + 3}" r="1.5"/><path d="M${x + 2.5} ${t + 3}V${b - 3}M${x + 8} ${t + 4.5}c0 3-5.5 2.5-5.5 5"/></g>`;
+    const open = `<g class="${it.tone ?? "mu"}-s" fill="none" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">`;
+    if (it.icon === "pr") {
+      return `${open}<circle cx="${x + 2.5}" cy="${t + 1.5}" r="1.5"/><circle cx="${x + 2.5}" cy="${b - 1.5}" r="1.5"/><circle cx="${x + 8.5}" cy="${b - 1.5}" r="1.5"/>` +
+        `<path d="M${x + 2.5} ${t + 3}V${b - 3}M${x + 8.5} ${b - 3}V${t + 4}a2.5 2.5 0 0 0-2.5-2.5H${x + 5.2}M${x + 6.6} ${t - 0.2}l-1.7 1.7 1.7 1.7"/></g>`;
+    }
+    return `${open}<circle cx="${x + 2.5}" cy="${b - 1.5}" r="1.5"/><circle cx="${x + 2.5}" cy="${t + 1.5}" r="1.5"/><circle cx="${x + 8}" cy="${t + 3}" r="1.5"/><path d="M${x + 2.5} ${t + 3}V${b - 3}M${x + 8} ${t + 4.5}c0 3-5.5 2.5-5.5 5"/></g>`;
   }
-  if (it.dot) return `<circle class="${it.tone}" cx="${x + 3.5}" cy="${MID}" r="3.5"/>`;
+  if (it.dot) {
+    const cx = x + 4;
+    // a pulse lasts one second: the live turn pill is redrawn on that beat
+    const pulse = it.pulse ? `<animate attributeName="r" values="3.5;7.5" dur="1s" repeatCount="indefinite"/><animate attributeName="opacity" values=".5;0" dur="1s" repeatCount="indefinite"/>` : "";
+    return `<circle class="${it.tone}" cx="${cx}" cy="${MID}" r="6" opacity=".22">${pulse}</circle><circle class="${it.tone}" cx="${cx}" cy="${MID}" r="3.5"/>`;
+  }
   if (it.bar) {
-    const w = BAR_W, y = MID - 2;
-    const fill = it.bar.pct > 0 ? Math.max(4, (it.bar.pct / 100) * w) : 0;
-    let s = `<rect class="track" x="${x}" y="${y}" width="${w}" height="4" rx="2"/>`;
-    if (fill) s += `<rect class="${it.bar.tone}" x="${x}" y="${y}" width="${fill.toFixed(1)}" height="4" rx="2"/>`;
+    const w = BAR_W, h = BAR_H, y = MID - h / 2, tone = it.bar.tone;
+    const fill = it.bar.pct > 0 ? Math.max(h, (it.bar.pct / 100) * w) : 0;
+    let s = `<rect class="track" x="${x}" y="${y}" width="${w}" height="${h}" rx="${h / 2}"/>`;
+    if (fill) {
+      const rect = `x="${x}" y="${y}" width="${fill.toFixed(1)}" height="${h}" rx="${h / 2}"`;
+      s += `<defs><linearGradient id="bf-${uid}"><stop offset="0" class="pb-${tone}" stop-opacity=".55"/><stop offset="1" class="pb-${tone}"/></linearGradient>` +
+        `<filter id="gl-${uid}" x="-20%" y="-200%" width="140%" height="500%"><feGaussianBlur stdDeviation="2"/></filter></defs>` +
+        `<rect class="${tone}" ${rect} filter="url(#gl-${uid})" opacity=".5"/><rect ${rect} fill="url(#bf-${uid})"/>`;
+    }
     if (it.bar.pace != null) {
       const px = x + Math.min(w - 1, Math.max(1, it.bar.pace * w));
-      s += `<rect class="fg" x="${(px - 0.75).toFixed(1)}" y="${y - 3}" width="1.5" height="10" rx=".75"/>`;
+      s += `<rect class="fg" x="${(px - 0.75).toFixed(1)}" y="${MID - 6}" width="1.5" height="12" rx=".75"/>`;
     }
     return s;
   }
   if (it.spark) {
     const lo = Math.min(...it.spark), hi = Math.max(...it.spark);
     return it.spark.map((v, j) => {
-      const h = 3 + (hi === lo ? 0.5 : (v - lo) / (hi - lo)) * 9;
-      const op = j === it.spark.length - 1 ? 1 : 0.45;
-      return `<rect class="${it.tone}" x="${x + j * 3.5}" y="${(MID + 6 - h).toFixed(1)}" width="2" height="${h.toFixed(1)}" rx="1" opacity="${op}"/>`;
+      const h = 3 + (hi === lo ? 0.5 : (v - lo) / (hi - lo)) * 10;
+      const op = j === it.spark.length - 1 ? 1 : 0.5;
+      return `<rect class="${it.tone}" x="${x + j * 3.5}" y="${(MID + 6.5 - h).toFixed(1)}" width="2.5" height="${h.toFixed(1)}" rx="1.25" opacity="${op}"/>`;
     }).join("");
   }
   return "";
@@ -1008,13 +1034,12 @@ function compactSpan(s) {
   return s.replace(/ 0[hm]$/, "").replace(" ", "");
 }
 
-// A pill: one figure on a soft tint of its tone with a hairline edge. Each pill
-// is its own drawing, so the band's flex layout wraps them as units.
 const PILL_TONES = ["green", "yellow", "red", "blue", "purple", "cyan", "slate"];
+// pb-: the tone as a gradient stop; cap-: the label cap; bd-: a badge
 function pillCss(i) {
-  const fg = PAL.fg[i];
-  return PILL_TONES.map((k) => `.pb-${k}{fill:${PAL[k][i]};fill-opacity:${i ? 0.17 : 0.12};stroke:${PAL[k][i]};stroke-opacity:${i ? 0.42 : 0.35}}`).join("") +
-    `.pb-n{fill:${fg};fill-opacity:${i ? 0.06 : 0.045};stroke:${fg};stroke-opacity:${i ? 0.14 : 0.12}}`;
+  return [...PILL_TONES.map((k) => [k, PAL[k][i]]), ["n", PAL.fg[i]]]
+    .map(([k, c]) => `.pb-${k}{stop-color:${c}}.cap-${k}{fill:${c};fill-opacity:${i ? 0.2 : 0.13}}.bd-${k}{fill:${c};fill-opacity:${i ? 0.2 : 0.14}}`).join("") +
+    `.ga{stop-opacity:${i ? 0.24 : 0.15}}.gb{stop-opacity:${i ? 0.08 : 0.05}}.ea{stop-opacity:${i ? 0.75 : 0.55}}.eb{stop-opacity:${i ? 0.25 : 0.22}}.hv{fill:${PAL.fg[i]};fill-opacity:0}`;
 }
 
 // Card tints: fainter than a pill, so four of them side by side stay calm.
@@ -1022,24 +1047,40 @@ function cardCss(i) {
   return PILL_TONES.map((k) => `.cb-${k}{fill:${PAL[k][i]};fill-opacity:${i ? 0.07 : 0.05};stroke:${PAL[k][i]};stroke-opacity:${i ? 0.2 : 0.18}}`).join("");
 }
 
-function svgPill(tone, items, title) {
-  const GAP = 5, PADX = 10;
-  let x = PADX, body = "";
-  items = items.map((it) => (it.label != null && tone && !it.cls ? { ...it, cls: tone } : it));
-  items.forEach((it, j) => {
+function svgPill(tone, items, title, uid = "p") {
+  const GAP = 5, PAD = 10, CAP = 8;
+  const t = tone ?? "n";
+  const hasLead = items[0] && (items[0].label != null || items[0].icon || items[0].dot);
+  const rest = hasLead ? items.slice(1) : items;
+  let lead = hasLead ? items[0] : null;
+  if (lead?.label != null && tone && !lead.cls) lead = { ...lead, cls: tone };
+  const capW = lead ? Math.round(CAP + itemWidth(lead) + CAP) : 0;
+  let x = lead ? capW + 8 : PAD, body = "";
+  rest.forEach((it, j) => {
     if (j) x += it.tight ? 3 : GAP;
-    body += drawItem(it, x);
+    body += drawItem(it, x, uid);
     x += itemWidth(it);
   });
-  const width = Math.ceil(x + PADX);
+  const width = Math.ceil(x + PAD);
+  const shape = `x=".5" y="${PILL_Y + 0.5}" width="${width - 1}" height="${PILL_H - 1}" rx="${PILL_R}"`;
+  const grad = (id, a, b) => `<linearGradient id="${id}-${uid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="pb-${t} ${a}"/><stop offset="1" class="pb-${t} ${b}"/></linearGradient>`;
+  const defs = `<defs>${grad("bg", "ga", "gb")}${grad("ed", "ea", "eb")}` +
+    `<linearGradient id="hl-${uid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".1"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>` +
+    `<clipPath id="cp-${uid}"><rect ${shape}/></clipPath></defs>`;
+  const cap = lead
+    ? `<rect class="cap-${t}" x="0" y="0" width="${capW}" height="${H}" clip-path="url(#cp-${uid})"/>${drawItem(lead, CAP, uid)}`
+    : "";
   const cls = (i) => Object.entries(PAL).map(([k, v]) => `.${k}{fill:${v[i]}}.${k}-s{stroke:${v[i]}}`).join("") + pillCss(i);
-  // a titled pill greys its tint on hover, hinting the tooltip that the host
-  // shows for <title>; only such pills are interactive
-  const hover = title ? ".pill{transition:fill-opacity .15s,stroke-opacity .15s}svg:hover .pill{fill-opacity:.3;stroke-opacity:.65}" : "";
+  // a titled pill lifts on hover, hinting the tooltip that the host shows
+  // for <title>; only such pills are interactive
+  const hover = title ? ".hv{transition:fill-opacity .15s}svg:hover .hv{fill-opacity:.1}" : "";
   const source = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${H}" viewBox="0 0 ${width} ${H}" font-family="${FONT}">` +
     (title ? `<title>${esc(title)}</title>` : "") +
-    `<style>${cls(0)}@media (prefers-color-scheme:dark){${cls(1)}}${hover}</style>` +
-    `<rect class="${title ? "pill " : ""}pb-${tone ?? "n"}" x=".5" y="3.5" width="${width - 1}" height="${H - 7}" rx="${(H - 7) / 2}" stroke-width="1"/>${body}</svg>`;
+    `<style>${cls(0)}@media (prefers-color-scheme:dark){${cls(1)}}${hover}</style>${defs}` +
+    `<rect ${shape} fill="url(#bg-${uid})"/>${cap}` +
+    `<rect x="1.5" y="${PILL_Y + 1.5}" width="${width - 3}" height="${PILL_H / 2 - 1}" rx="${PILL_R - 1}" fill="url(#hl-${uid})"/>` +
+    `<rect ${shape} fill="none" stroke="url(#ed-${uid})" stroke-width="1"/>` +
+    (title ? `<rect class="hv" ${shape}/>` : "") + `${body}</svg>`;
   return { source, width };
 }
 
@@ -1049,7 +1090,7 @@ function desktopRow({ Svg }, { u, git, working, budget, ledger }) {
   const left = [];
   const right = [];
   const add = (side, key, tone, items, alt, title) => {
-    const { source, width } = svgPill(tone, items, title);
+    const { source, width } = svgPill(tone, items, title, key);
     side.push(Svg({ key, source, alt, width, height: H, ...(title ? { isInteractive: true } : {}) }));
   };
 
@@ -1068,14 +1109,14 @@ function desktopRow({ Svg }, { u, git, working, budget, ledger }) {
     const pct = ctxPct(u.context);
     const tone = CTX_TONE(pct);
     const items = [{ label: "CTX" }, { bar: { pct, tone } }, { value: `${pct}%`, tone }, { aside: `${short(u.context.tokens ?? 0)}/${short(u.context.window)}` }];
-    if (u.delta) items.push({ aside: u.delta > 0 ? `+${short(u.delta)}` : `−${short(-u.delta)}`, tone });
+    if (u.delta) items.push({ badge: u.delta > 0 ? `+${short(u.delta)}` : `−${short(-u.delta)}`, tone });
     add(left, "ctx", tone, items, `context ${pct}%`);
   }
 
-  if (working != null) add(left, "turn", "purple", [{ dot: true, tone: "purple" }, { value: mmss(working), tone: "purple", tight: true }], `turn ${mmss(working)}`);
+  if (working != null) add(left, "turn", "purple", [{ dot: true, tone: "purple", pulse: true }, { value: mmss(working), tone: "purple" }], `turn ${mmss(working)}`);
 
   if (git?.branch) {
-    const items = [{ icon: "branch" }, { value: git.branch.length > 22 ? `${git.branch.slice(0, 21)}…` : git.branch, tight: true }];
+    const items = [{ icon: "branch", tone: "cyan" }, { value: git.branch.length > 22 ? `${git.branch.slice(0, 21)}…` : git.branch }];
     if (git.added || git.removed) items.push({ aside: `+${git.added ?? 0}`, tone: "green" }, { aside: `−${git.removed ?? 0}`, tone: "red", tight: true });
     else if (git.dirty) items.push({ aside: `±${git.dirty}`, tone: "yellow" });
     if (git.untracked) items.push({ aside: `?${git.untracked}` });
@@ -1086,9 +1127,9 @@ function desktopRow({ Svg }, { u, git, working, budget, ledger }) {
 
   if (git?.pr) {
     const pr = git.pr, tone = prTone(pr);
-    const items = [{ dot: true, tone }, { value: `#${pr.number}`, tone, tight: true }, { aside: pr.state }];
-    if (pr.review) items.push({ aside: pr.review === "approved" ? "✓ approved" : "✗ changes", tone: pr.review === "approved" ? "green" : "red" });
-    if (pr.checks) items.push({ aside: { pass: "✓ ci", fail: `✗ ${pr.failing?.length || ""} ci`.replace("  ", " "), pending: "● ci" }[pr.checks], tone: { pass: "green", fail: "red", pending: "yellow" }[pr.checks] });
+    const items = [{ icon: "pr", tone }, { value: `#${pr.number}`, tone }, { aside: pr.state }];
+    if (pr.review) items.push({ badge: pr.review === "approved" ? "✓ approved" : "✗ changes", tone: pr.review === "approved" ? "green" : "red" });
+    if (pr.checks) items.push({ badge: { pass: "✓ ci", fail: `✗ ${pr.failing?.length || ""} ci`.replace("  ", " "), pending: "● ci" }[pr.checks], tone: { pass: "green", fail: "red", pending: "yellow" }[pr.checks] });
     // no link here: the desktop app draws its own clickable PR bar above the band
     add(right, "pr", tone, items, prText(pr));
   }
