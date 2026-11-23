@@ -31,6 +31,7 @@ export function register(on) {
     const result = await next(e);
     await takeReading($);
     await $.state.set(BUDGET, (await storeGet($, "budget")) ?? {});
+    await takeBreakdown($);
     await syncLedger($);
     try { await $.store.delete("ledger"); } catch { /* 0.9.0's shared ledger, replaced */ }
     $.clock.every(60_000, () => takeReading($)); // keep reset countdowns fresh
@@ -97,8 +98,7 @@ export function register(on) {
       const { value: turn } = await $.state.get(TURN);
       await logTurn($, e, turn?.costAt, after);
       await checkBudget($);
-      const { value: ui } = await $.state.get(UI);
-      if (ui?.expanded) await takeBreakdown($);
+      await takeBreakdown($);
     }
     return result;
   });
@@ -122,7 +122,7 @@ export function register(on) {
     const els = $.ui.resolve(e);
     const isDesktop = e.surface === "desktop";
     const { Box, Button } = els;
-    const expanded = !!ui?.expanded;
+    const expanded = isDesktop || !!ui?.expanded; // desktop always shows the cards
     const more = Button({
       key: "more",
       label: expanded ? "▴ less" : "▾ more",
@@ -135,17 +135,13 @@ export function register(on) {
     });
     let header;
     if (isDesktop) {
-      const { left, right } = desktopRow(els, view);
-      if (!left.length && !right.length) return next(e);
-      // one even flow: pills wrap as units in a fixed order, never as two
-      // ragged groups when one pill (a long branch, a PR) grows
-      header = Box({ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 1, paddingX: 1, children: [...left, ...right, more] });
+      header = null; // desktop shows the cards only
     } else {
       const row = terminalRow(els, view);
       if (!row.length) return next(e);
       header = Box({ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 1, paddingX: 1, children: [...row, more] });
     }
-    const body = [header];
+    const body = header ? [header] : [];
     if (expanded) {
       const { value: turns = [] } = await $.state.get(TURNS);
       const { value: map } = await $.state.get(CTXMAP);
@@ -1150,8 +1146,6 @@ function desktopRow({ Svg }, { u, git, working, budget, ledger }) {
     const items = [{ label: "TODAY" }, { value: `$${ledger.today.toFixed(2)}`, tone: tone ?? undefined }];
     if (budget?.day) items.push({ aside: `/ $${budget.day.toFixed(0)}`, tight: true });
     if (ledger.days?.slice(0, -1).some((v) => v > 0)) items.push({ spark: ledger.days, tone: tone ?? "green" });
-    if (ledger.week > ledger.today) items.push({ aside: `7d $${ledger.week.toFixed(0)}` });
-    if (ledger.month > ledger.today) items.push({ aside: `mtd $${ledger.month.toFixed(0)}` });
     const tip = [
       ...(ledger.days ?? []).map((v, i) => `${dayKey(Date.now() - (6 - i) * 86_400_000).slice(5)}  $${v.toFixed(2)}`),
       `last 7 days  $${ledger.week.toFixed(2)}`,
