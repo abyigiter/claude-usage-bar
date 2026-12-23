@@ -57,7 +57,7 @@ needs attention. Pills flow in one row and wrap as units.
 | Pill | Shows |
 | --- | --- |
 | `5H` / `7D` | Rate-limit use with a bar, a pace tick at the window's elapsed time, and the reset countdown. Yellow when your pace would hit 100% before reset, red past 150% pace or 90% used. Hidden off a subscription. |
-| `CTX` | Context window fill, tokens, and the last turn's growth. |
+| `CTX` | Context fill, tokens, and the last turn's growth, measured against the auto-compact window when it is smaller than the model's. |
 | `● 0:42` | A live timer while Claude works. |
 | git | Branch, lines added and removed against HEAD (`+421 −68`), untracked files (`?1`), ahead and behind. |
 | PR | The branch's pull request through `gh`: state, review, CI (`✓` pass, `✗` fail, `●` running). Re-checked every 5 minutes, every minute while CI runs, with a toast when it finishes. Needs the GitHub CLI signed in. |

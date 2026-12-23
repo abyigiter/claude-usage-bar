@@ -76,6 +76,40 @@ describe("usage-bar", () => {
     await ui.unmount();
   });
 
+  test("context is measured against a smaller auto-compact window", async ($, on) => {
+    stubStore(on);
+    let tokens = 85_300;
+    on("session.usage", ($, e) => ({
+      value: {
+        startedAt: Date.now(),
+        context: {
+          tokens,
+          window: 1_000_000,
+          percent: Math.round(tokens / 10_000),
+          ...(e.breakdown && { breakdown: { rawMaxTokens: 400_000, categories: [] } }),
+        },
+        rateLimits: [],
+        cost: { usd: 1 },
+      },
+    }));
+    on("session.model", () => ({ value: "claude-opus-5-6" }));
+    on("command.register", ($, e) => ({ value: { command: e.command } }));
+    on("clock.every", () => ({ value: {} }));
+    on("session.start", ($, e) => ({ cwd: e.cwd }));
+    on("session.measure", ($, e) => ({ changed: e.changed }));
+
+    await $.session.start({ surface: "terminal", isInteractive: true, cwd: "/work" } as any);
+    const ui = await mount($);
+    expect(await ui.find({ type: "Text", text: /21%/ })).toBeDefined();
+    expect(await ui.find({ type: "Text", text: /85\.3k\/400k/ })).toBeDefined();
+
+    tokens = 200_500;
+    await $.session.measure({ context: { tokens, window: 1_000_000, percent: 20 }, rateLimits: [], cost: { usd: 2 }, changed: ["context", "cost"] } as any);
+    expect(await ui.find({ type: "Text", text: /50%/ })).toBeDefined();
+    expect(await ui.find({ type: "Text", text: /200\.5k\/400k/ })).toBeDefined();
+    await ui.unmount();
+  });
+
   test("tool calls tick the activity pill", async ($, on) => {
     stubUsage($, on);
     on("session.start", ($, e) => ({ cwd: e.cwd }));

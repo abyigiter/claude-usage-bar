@@ -25,6 +25,7 @@ const LEDGER_DAYS = 35; // a whole month back, so month to date always reaches t
 const EDIT_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
 let commandName;
 let turnStart = 0; // ms, 0 when no turn is running
+let ctxLimit = 0; // auto-compact window in tokens, 0 when unknown
 
 export function register(on) {
   on("session.start", async ($, e, next) => {
@@ -512,8 +513,26 @@ function mmss(ms) {
   return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
 }
 
+async function readUsage($) {
+  try {
+    const usage = await $.session.usage({ breakdown: "summary" });
+    const { breakdown, ...context } = usage.context ?? {};
+    ctxLimit = breakdown?.rawMaxTokens ?? 0;
+    return { ...usage, context };
+  } catch {
+    ctxLimit = 0;
+    return $.session.usage();
+  }
+}
+
+function limitContext(context) {
+  if (!ctxLimit || !context?.window || ctxLimit >= context.window) return context;
+  const percent = context.tokens == null ? undefined : Math.min(100, Math.round((context.tokens / ctxLimit) * 100));
+  return { ...context, window: ctxLimit, percent };
+}
+
 async function takeReading($) {
-  const usage = await $.session.usage();
+  const usage = await readUsage($);
   const { value: prev } = await $.state.get(READING);
   await $.state.set(READING, mergeReading(prev, { ...usage, model: await $.session.model() }));
   await syncLedger($);
@@ -611,6 +630,7 @@ async function lookupPr($) {
 // session.measure and turn.complete refresh the reading in one turn, so only move
 // a delta (and the sparkline history) when its figure actually changed.
 function mergeReading(prev, next) {
+  next = { ...next, context: limitContext(next.context) };
   const startedAt = next.startedAt ?? prev?.startedAt;
   const usd = next.cost?.usd;
   const costMoved = usd != null && prev?.cost?.usd != null && usd !== prev.cost.usd;
